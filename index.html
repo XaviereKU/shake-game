@@ -86,7 +86,7 @@
     <canvas id="cv"></canvas>
     <div class="overlay" id="intro">
       <h2>공을 미로 밖으로 굴려 탈출시키세요</h2>
-      <p>폰을 기울이면 공이 그 방향으로 굴러갑니다.<br>센서 권한이 없으면 아래 조이스틱(또는 방향키/WASD)으로 조작해요.<br>탈출하면 커밋 메시지가 만들어집니다.</p>
+      <p>폰을 기울이면 공이 그 방향으로 굴러갑니다.<br>센서 권한이 없으면 아래 조이스틱(또는 방향키/WASD)으로 조작해요.<br>빨간 테두리 구멍에 빠지면 출발점으로 돌아가요.<br>탈출하면 커밋 메시지가 만들어집니다.</p>
       <button class="primary" id="startBtn">▶ 시작</button>
     </div>
     <div class="overlay hidden" id="result">
@@ -120,6 +120,9 @@
   const WALL_H = 0.07;     // half wall thickness
   const BOUNCE = 0.35;
   const MARGIN = 0.4;      // empty border around maze
+  const HOLE_R = 0.33;     // hole radius
+  const HOLE_PULL = 14;    // pull toward a hole when the ball rolls over its rim
+  const FALL_TIME = 0.45;  // seconds of the falling animation
 
   const $ = id => document.getElementById(id);
   const cv = $('cv'), ctx = cv.getContext('2d');
@@ -133,6 +136,7 @@
   const S = {
     mode: null, running: false, level: 1, cols: 0, rows: 0, cell: 20, walls: [], rects: [],
     x: 0.5, y: 0.5, vx: 0, vy: 0, t0: 0, last: 0, elapsed: 0, bumps: 0, commit: '',
+    holes: [], falling: 0, fallX: 0, fallY: 0, falls: 0, shake: 0,
     tilt: { seen: false, beta: 0, gamma: 0, b0: 0, g0: 0 }, stick: { x: 0, y: 0 }, keys: new Set(),
   };
 
@@ -174,6 +178,27 @@
     return r;
   }
 
+  // Holes go only on cells off the solution path, so every maze stays solvable.
+  // Cells that branch straight off the path come first: those are the real traps.
+  function placeHoles(cells, cols, rows) {
+    const total = cols * rows, prev = new Int32Array(total).fill(-2), q = [0];
+    prev[0] = -1;
+    const nbrs = i => DIRS.filter(([bit]) => !(cells[i] & bit))
+      .map(([, dx, dy]) => [i % cols + dx, ((i / cols) | 0) + dy])
+      .filter(([x, y]) => x >= 0 && y >= 0 && x < cols && y < rows).map(([x, y]) => y * cols + x);
+    while (q.length) { const i = q.shift(); for (const j of nbrs(i)) if (prev[j] === -2) { prev[j] = i; q.push(j); } }
+    const onPath = new Set();
+    for (let i = total - 1; i !== -1; i = prev[i]) onPath.add(i);
+    const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
+    const off = [...Array(total).keys()].filter(i => !onPath.has(i) && i !== 0 && !nbrs(i).includes(0));
+    const branch = shuffle(off.filter(i => nbrs(i).some(j => onPath.has(j))));
+    const rest = shuffle(off.filter(i => !branch.includes(i)));
+    const want = Math.min(off.length, 2 + S.level * 2);
+    const picked = [...branch.slice(0, Math.ceil(want * 0.6)), ...rest].slice(0, want);
+    if (picked.length < want) picked.push(...branch.slice(Math.ceil(want * 0.6), Math.ceil(want * 0.6) + want - picked.length));
+    return picked.map(i => ({ x: i % cols + 0.5, y: ((i / cols) | 0) + 0.5 }));
+  }
+
   // ---------- Layout ----------
   function layout(newMaze) {
     const dpr = window.devicePixelRatio || 1;
@@ -183,6 +208,7 @@
       S.rows = Math.max(S.cols, Math.round((S.cols + 2 * MARGIN) * ah / aw - 2 * MARGIN));
       S.walls = generate(S.cols, S.rows);
       S.rects = buildRects(S.walls, S.cols, S.rows);
+      S.holes = placeHoles(S.walls, S.cols, S.rows);
     }
     S.cell = Math.floor(Math.min(aw / (S.cols + 2 * MARGIN), ah / (S.rows + 2 * MARGIN)));
     const w = S.cell * (S.cols + 2 * MARGIN), h = S.cell * (S.rows + 2 * MARGIN);
@@ -207,11 +233,21 @@
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText('→', (S.cols - 0.5) * c, (S.rows - 0.5) * c);
 
+    for (const hl of S.holes) {
+      const hx = hl.x * c, hy = hl.y * c, hr = HOLE_R * c;
+      const hg = ctx.createRadialGradient(hx, hy, hr * 0.2, hx, hy, hr);
+      hg.addColorStop(0, '#000'); hg.addColorStop(0.75, '#05070a'); hg.addColorStop(1, '#3d1f24');
+      ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(hx, hy, hr, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(248,81,73,.45)'; ctx.lineWidth = Math.max(1, c * 0.04); ctx.stroke();
+    }
+
     ctx.fillStyle = '#8b949e';
     for (const [x0, y0, x1, y1] of S.rects) ctx.fillRect(x0 * c, y0 * c, (x1 - x0) * c, (y1 - y0) * c);
 
     // ball
-    const bx = S.x * c, by = S.y * c, br = BALL_R * c;
+    const k = S.falling > 0 ? S.falling / FALL_TIME : 1;
+    const bx = S.x * c, by = S.y * c, br = BALL_R * c * (0.25 + 0.75 * k);
+    ctx.globalAlpha = 0.3 + 0.7 * k;
     const g = ctx.createRadialGradient(bx - br * .35, by - br * .35, br * .1, bx, by, br);
     g.addColorStop(0, '#b6f5c0'); g.addColorStop(1, '#2ea043');
     ctx.shadowColor = 'rgba(63,185,80,.7)'; ctx.shadowBlur = c * 0.4;
@@ -275,7 +311,43 @@
       S.x += S.vx * dt / n; S.y += S.vy * dt / n;
       hit = Math.max(hit, collide());
     }
-    if (hit > 2.5) { S.bumps++; if (navigator.vibrate) navigator.vibrate(Math.min(30, hit * 4)); }
+    if (hit > 1) {
+      bump(Math.min(12, hit * 1.6));
+      if (hit > 2.5) S.bumps++;
+    }
+    checkHoles(dt);
+  }
+
+  function bump(px) {
+    S.shake = Math.max(S.shake, px);
+    if (navigator.vibrate) navigator.vibrate(Math.round(Math.min(40, px * 4)));
+  }
+
+  function checkHoles(dt) {
+    for (const hl of S.holes) {
+      const dx = hl.x - S.x, dy = hl.y - S.y, d = Math.hypot(dx, dy);
+      if (d < HOLE_R * 0.7) { // center past the rim: it drops
+        S.falling = FALL_TIME; S.fallX = hl.x; S.fallY = hl.y; S.vx = S.vy = 0;
+        S.falls++; bump(14);
+        if (navigator.vibrate) navigator.vibrate([80, 40, 80]);
+        ui.status.textContent = '구멍에 빠졌어요! 출발점으로 돌아갑니다';
+        return;
+      }
+      if (d < HOLE_R + BALL_R * 0.5) { S.vx += dx / d * HOLE_PULL * dt; S.vy += dy / d * HOLE_PULL * dt; }
+    }
+  }
+
+  function updateFall(dt) {
+    S.falling -= dt;
+    S.x += (S.fallX - S.x) * Math.min(1, dt * 12); S.y += (S.fallY - S.y) * Math.min(1, dt * 12);
+    if (S.falling <= 0) { S.falling = 0; S.x = 0.5; S.y = 0.5; S.vx = S.vy = 0; ui.status.textContent = S.baseStatus; }
+  }
+
+  function applyShake(dt) {
+    if (S.shake < 0.3) { S.shake = 0; cv.style.transform = ''; return; }
+    const a = S.shake, r = () => (Math.random() * 2 - 1) * a;
+    cv.style.transform = `translate(${r()}px, ${r()}px) rotate(${r() * 0.08}deg)`;
+    S.shake *= Math.exp(-14 * dt);
   }
 
   function frame(t) {
@@ -283,7 +355,8 @@
     const dt = Math.min(0.05, (t - S.last) / 1000);
     S.last = t;
     S.elapsed += dt;
-    step(dt);
+    if (S.falling > 0) updateFall(dt); else step(dt);
+    applyShake(dt);
     ui.time.textContent = S.elapsed.toFixed(1);
     draw();
     if (S.x - BALL_R > S.cols) return win();
@@ -323,7 +396,7 @@
     ui.pad.classList.toggle('hidden', tilt);
     ui.calib.classList.toggle('hidden', !tilt);
     ui.status.className = tilt ? '' : 'warn';
-    ui.status.textContent = tilt ? '폰을 기울여 굴리세요' : '센서 없음 → 조이스틱 / 방향키';
+    ui.status.textContent = S.baseStatus = tilt ? '폰을 기울여 굴리세요' : '센서 없음 → 조이스틱 / 방향키';
     newLevel();
   }
 
@@ -331,13 +404,14 @@
     ui.intro.classList.add('hidden'); ui.result.classList.add('hidden');
     ui.level.textContent = S.level;
     layout(true);
-    Object.assign(S, { x: 0.5, y: 0.5, vx: 0, vy: 0, elapsed: 0, bumps: 0, running: true, last: performance.now() });
+    Object.assign(S, { x: 0.5, y: 0.5, vx: 0, vy: 0, elapsed: 0, bumps: 0, falls: 0, falling: 0, shake: 0, running: true, last: performance.now() });
     if (S.mode === 'tilt') calibrate();
     requestAnimationFrame(frame);
   }
 
   function win() {
     S.running = false;
+    S.shake = 0; cv.style.transform = '';
     if (navigator.vibrate) navigator.vibrate([60, 40, 120]);
     S.commit = makeCommit();
     ui.resultTitle.textContent = `✔ 탈출 성공 — ${S.elapsed.toFixed(1)}s`;
@@ -362,7 +436,7 @@
     const type = pick(Object.keys(TYPES));
     const via = S.mode === 'tilt' ? 'device tilt' : 'joystick';
     return `${type}(${pick(SCOPES)}): ${pick(TYPES[type])}\n\n` +
-      `Escaped a ${S.cols}x${S.rows} maze (level ${S.level}) in ${S.elapsed.toFixed(1)}s via ${via}, ${S.bumps} wall hits.`;
+      `Escaped a ${S.cols}x${S.rows} maze (level ${S.level}) in ${S.elapsed.toFixed(1)}s via ${via}, ${S.bumps} wall hits, ${S.falls} falls.`;
   }
 
   const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
