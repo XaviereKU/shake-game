@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0d1117">
+<title>Shake to Commit</title>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --line: #30363d; --text: #e6edf3; --muted: #8b949e;
+    --green: #3fb950; --green-dim: #238636; --amber: #d29922; --red: #f85149; --blue: #58a6ff;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "D2Coding", monospace;
+    display: flex; justify-content: center; align-items: center;
+    padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+    user-select: none; -webkit-user-select: none; overscroll-behavior: none;
+  }
+  main { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 18px; }
+  header h1 { margin: 0; font-size: 26px; letter-spacing: -0.5px; }
+  header h1 span { color: var(--green); }
+  header p { margin: 6px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  .hud { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+  .hud b { color: var(--text); font-variant-numeric: tabular-nums; }
+
+  .gauge { position: relative; height: 260px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #0a0d12; }
+  .fill {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 0%;
+    background: linear-gradient(to top, var(--green-dim), var(--green));
+    transition: height 80ms linear;
+  }
+  .fill.hot { background: linear-gradient(to top, var(--amber), #f0c24b); }
+  .gauge .pct {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font-size: 54px; font-weight: 700; font-variant-numeric: tabular-nums; mix-blend-mode: difference;
+  }
+  .gauge .ticks { position: absolute; inset: 0; background: repeating-linear-gradient(to top, transparent 0 25.9px, rgba(255,255,255,.06) 25.9px 26px); pointer-events: none; }
+  .gauge.bump { animation: bump 120ms ease-out; }
+  @keyframes bump { 50% { transform: translateX(3px) rotate(.6deg); } }
+
+  .status { text-align: center; font-size: 14px; color: var(--muted); min-height: 20px; margin-top: 12px; }
+  .status.warn { color: var(--amber); }
+
+  button {
+    font: inherit; width: 100%; border: 1px solid var(--line); border-radius: 10px;
+    padding: 16px; font-size: 17px; font-weight: 700; cursor: pointer; color: var(--text); background: #21262d;
+  }
+  button.primary { background: var(--green-dim); border-color: var(--green); color: #fff; }
+  button:active { transform: scale(0.98); }
+  #tapBtn { height: 96px; font-size: 22px; background: #1f2a3a; border-color: var(--blue); touch-action: manipulation; }
+  .hidden { display: none !important; }
+
+  .result h2 { margin: 0 0 10px; font-size: 16px; color: var(--green); }
+  pre {
+    margin: 0; padding: 14px; background: #0a0d12; border: 1px solid var(--line); border-radius: 8px;
+    white-space: pre-wrap; word-break: break-word; font-size: 13px; line-height: 1.6; user-select: text; -webkit-user-select: text;
+  }
+  pre .prompt { color: var(--muted); }
+  pre .type { color: var(--blue); }
+  .row { display: flex; gap: 10px; margin-top: 12px; }
+  .row button { padding: 12px; font-size: 15px; }
+  .fail h2 { color: var(--red); }
+  footer { text-align: center; font-size: 11px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>shake<span>::</span>commit</h1>
+    <p>폰을 흔들어 게이지를 100%까지 채우면 커밋 메시지가 생성됩니다.<br>센서 권한이 없으면 버튼 연타로 플레이할 수 있어요.</p>
+  </header>
+
+  <section class="card" id="game">
+    <div class="hud">
+      <span>모드 <b id="modeLabel">-</b></span>
+      <span>흔들기 <b id="count">0</b></span>
+      <span>남은 시간 <b id="timer">15.0</b>s</span>
+    </div>
+    <div class="gauge" id="gauge">
+      <div class="fill" id="fill"></div>
+      <div class="ticks"></div>
+      <div class="pct" id="pct">0%</div>
+    </div>
+    <div class="status" id="status">시작 버튼을 눌러주세요</div>
+  </section>
+
+  <button class="primary" id="startBtn">▶ 게임 시작</button>
+  <button id="tapBtn" class="hidden">👆 연타!</button>
+
+  <section class="card result hidden" id="result">
+    <h2 id="resultTitle">✔ 커밋 준비 완료</h2>
+    <pre id="commitOut"></pre>
+    <div class="row">
+      <button id="copyBtn">📋 복사</button>
+      <button id="againBtn" class="primary">↻ 다시</button>
+    </div>
+  </section>
+
+  <footer>DeviceMotion은 HTTPS(GitHub Pages)에서만 동작합니다</footer>
+</main>
+
+<script>
+(() => {
+  const DURATION = 15;          // seconds
+  const SHAKE_GAIN = 4.5;       // % per detected shake
+  const TAP_GAIN = 3.2;         // % per tap
+  const DECAY = 6;              // % per second
+  const SHAKE_THRESHOLD = 14;   // m/s^2 change between samples
+  const SHAKE_COOLDOWN = 90;    // ms
+
+  const $ = id => document.getElementById(id);
+  const el = {
+    fill: $('fill'), pct: $('pct'), gauge: $('gauge'), status: $('status'), timer: $('timer'),
+    count: $('count'), mode: $('modeLabel'), start: $('startBtn'), tap: $('tapBtn'),
+    result: $('result'), resultTitle: $('resultTitle'), out: $('commitOut'),
+    copy: $('copyBtn'), again: $('againBtn'),
+  };
+
+  const state = {
+    running: false, mode: null, level: 0, shakes: 0, startAt: 0, lastFrame: 0,
+    lastShakeAt: 0, last: null, motionSeen: false, listening: false, commit: '',
+  };
+
+  // ---------- Motion ----------
+  function onMotion(e) {
+    const a = e.acceleration && e.acceleration.x != null ? e.acceleration : e.accelerationIncludingGravity;
+    if (!a || a.x == null) return;
+    state.motionSeen = true;
+    const cur = { x: a.x, y: a.y, z: a.z };
+    if (state.last && state.running && state.mode === 'motion') {
+      const d = Math.abs(cur.x - state.last.x) + Math.abs(cur.y - state.last.y) + Math.abs(cur.z - state.last.z);
+      const now = performance.now();
+      if (d > SHAKE_THRESHOLD && now - state.lastShakeAt > SHAKE_COOLDOWN) {
+        state.lastShakeAt = now;
+        addPower(SHAKE_GAIN * Math.min(2, d / SHAKE_THRESHOLD));
+      }
+    }
+    state.last = cur;
+  }
+
+  function listenMotion() {
+    if (state.listening) return;
+    window.addEventListener('devicemotion', onMotion);
+    state.listening = true;
+  }
+
+  async function resolveMode() {
+    if (!('DeviceMotionEvent' in window) || !window.isSecureContext) return 'button';
+    // iOS 13+ requires an explicit permission request from a user gesture
+    if (typeof DeviceMotionEvent.requestPermission === 'function') {
+      try {
+        const res = await DeviceMotionEvent.requestPermission();
+        if (res !== 'granted') return 'button';
+      } catch { return 'button'; }
+    }
+    listenMotion();
+    if (state.motionSeen) return 'motion';
+    // Desktop browsers expose the API but never fire events: wait briefly
+    await new Promise(r => setTimeout(r, 700));
+    return state.motionSeen ? 'motion' : 'button';
+  }
+
+  // ---------- Game loop ----------
+  function addPower(amount) {
+    if (!state.running) return;
+    state.shakes++;
+    state.level = Math.min(100, state.level + amount);
+    el.count.textContent = state.shakes;
+    el.gauge.classList.remove('bump'); void el.gauge.offsetWidth; el.gauge.classList.add('bump');
+    if (navigator.vibrate) navigator.vibrate(8);
+    render();
+    if (state.level >= 100) finish(true);
+  }
+
+  function render() {
+    const lv = Math.round(state.level);
+    el.fill.style.height = state.level + '%';
+    el.fill.classList.toggle('hot', state.level >= 75);
+    el.pct.textContent = lv + '%';
+  }
+
+  function frame(t) {
+    if (!state.running) return;
+    const dt = (t - state.lastFrame) / 1000;
+    state.lastFrame = t;
+    state.level = Math.max(0, state.level - DECAY * dt);
+    const left = Math.max(0, DURATION - (t - state.startAt) / 1000);
+    el.timer.textContent = left.toFixed(1);
+    render();
+    if (left <= 0) return finish(false);
+    requestAnimationFrame(frame);
+  }
+
+  async function start() {
+    el.start.disabled = true;
+    el.status.className = 'status';
+    el.status.textContent = '센서 확인 중…';
+    state.mode = await resolveMode();
+    el.start.disabled = false;
+
+    Object.assign(state, { running: true, level: 0, shakes: 0, last: null, startAt: performance.now(), lastFrame: performance.now() });
+    el.count.textContent = '0';
+    el.mode.textContent = state.mode === 'motion' ? '📱 흔들기' : '👆 버튼';
+    el.start.classList.add('hidden');
+    el.result.classList.add('hidden');
+    el.tap.classList.toggle('hidden', state.mode !== 'button');
+    if (state.mode === 'motion') {
+      el.status.textContent = '지금 폰을 힘껏 흔드세요!';
+    } else {
+      el.status.className = 'status warn';
+      el.status.textContent = '센서를 쓸 수 없어 버튼 모드로 진행합니다 — 연타!';
+    }
+    render();
+    requestAnimationFrame(frame);
+  }
+
+  function finish(success) {
+    state.running = false;
+    el.tap.classList.add('hidden');
+    el.result.classList.remove('hidden', 'fail');
+    const elapsed = ((performance.now() - state.startAt) / 1000).toFixed(1);
+    if (success) {
+      state.commit = makeCommit(elapsed);
+      el.resultTitle.textContent = '✔ 커밋 준비 완료';
+      el.out.innerHTML = highlight(state.commit);
+      el.copy.classList.remove('hidden');
+      el.status.textContent = `${elapsed}초 만에 성공!`;
+      if (navigator.vibrate) navigator.vibrate([60, 40, 120]);
+    } else {
+      el.result.classList.add('fail');
+      el.resultTitle.textContent = '✘ 커밋 실패';
+      el.out.textContent = `error: gauge reached only ${Math.round(state.level)}%\nhint: 더 세게, 더 빨리 흔들어 보세요.`;
+      el.copy.classList.add('hidden');
+      el.status.textContent = '시간 초과';
+    }
+  }
+
+  // ---------- Commit message generator ----------
+  const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+  const TYPES = {
+    feat:     ['add shake-powered deploy pipeline', 'introduce gravity-aware caching', 'support turbo mode for gauges', 'enable vibes-driven development'],
+    fix:      ['resolve race condition caused by excessive shaking', 'stop gauge from leaking energy', 'handle null accelerometer on Mondays', 'prevent off-by-one in the wobble counter'],
+    refactor: ['extract shake logic into its own module', 'simplify the momentum calculator', 'rename variables after a good shake'],
+    perf:     ['shake 40% faster with fewer allocations', 'reduce decay overhead in render loop', 'memoize the jiggle factor'],
+    chore:    ['shake off stale dependencies', 'tidy up after the earthquake', 'bump version by vigorous shaking'],
+    docs:     ['explain how to shake responsibly', 'document the wobble API'],
+    test:     ['add shake-resistance tests', 'cover edge case where user drops phone'],
+    style:    ['re-align code after shaking it loose'],
+  };
+  const SCOPES = ['core', 'ui', 'gauge', 'sensor', 'api', 'build', 'motion', 'game'];
+
+  function makeCommit(elapsed) {
+    const type = pick(Object.keys(TYPES));
+    const scope = pick(SCOPES);
+    const subject = pick(TYPES[type]);
+    const via = state.mode === 'motion' ? 'device shaking' : 'button mashing';
+    return `${type}(${scope}): ${subject}\n\nGauge filled to 100% in ${elapsed}s via ${via} (${state.shakes} hits).`;
+  }
+
+  function esc(s) { return s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+  function highlight(msg) {
+    const [head, ...rest] = msg.split('\n');
+    const m = head.match(/^(\w+\([^)]*\)):(.*)$/);
+    const h = m ? `<span class="type">${esc(m[1])}</span>:${esc(m[2])}` : esc(head);
+    return `<span class="prompt">$ git commit -m</span>\n${h}\n${esc(rest.join('\n'))}`;
+  }
+
+  async function copyCommit() {
+    const cmd = `git commit -m ${JSON.stringify(state.commit.split('\n')[0])} -m ${JSON.stringify(state.commit.split('\n').slice(2).join('\n'))}`;
+    try {
+      await navigator.clipboard.writeText(cmd);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = cmd; document.body.appendChild(ta); ta.select();
+      document.execCommand('copy'); ta.remove();
+    }
+    el.copy.textContent = '✔ 복사됨';
+    setTimeout(() => (el.copy.textContent = '📋 복사'), 1500);
+  }
+
+  // ---------- Wiring ----------
+  el.start.addEventListener('click', start);
+  el.again.addEventListener('click', start);
+  el.copy.addEventListener('click', copyCommit);
+  el.tap.addEventListener('pointerdown', e => { e.preventDefault(); addPower(TAP_GAIN); });
+  document.addEventListener('keydown', e => {
+    if (state.running && state.mode === 'button' && (e.code === 'Space' || e.code === 'Enter')) { e.preventDefault(); addPower(TAP_GAIN); }
+  });
+})();
+</script>
+</body>
+</html>
