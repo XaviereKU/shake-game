@@ -255,6 +255,30 @@
     ctx.restore();
   }
 
+  // ---------- Haptics ----------
+  // Android: Vibration API. iOS has no Vibration API, but Safari 18+ plays a
+  // system haptic tick when an <input switch> toggles, so a hidden one is clicked instead.
+  const canVibrate = typeof navigator.vibrate === 'function';
+  const iosTick = (() => {
+    if (canVibrate) return null;
+    const label = document.createElement('label');
+    label.setAttribute('aria-hidden', 'true');
+    label.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none;';
+    const input = document.createElement('input');
+    input.type = 'checkbox'; input.setAttribute('switch', ''); input.tabIndex = -1;
+    label.appendChild(input); document.body.appendChild(label);
+    let last = 0;
+    return () => { const now = performance.now(); if (now - last > 50) { last = now; label.click(); } };
+  })();
+
+  function haptic(pattern) {
+    if (canVibrate) { try { navigator.vibrate(pattern); } catch {} return; }
+    if (!iosTick) return;
+    const p = Array.isArray(pattern) ? pattern : [pattern];
+    let t = 0; // one tick at the start of each "on" segment
+    p.forEach((ms, i) => { if (i % 2 === 0) setTimeout(iosTick, t); t += ms; });
+  }
+
   // ---------- Physics ----------
   function input() {
     if (S.mode === 'tilt') {
@@ -320,7 +344,7 @@
 
   function bump(px) {
     S.shake = Math.max(S.shake, px);
-    if (navigator.vibrate) navigator.vibrate(Math.round(Math.min(40, px * 4)));
+    haptic(Math.round(Math.min(40, px * 4)));
   }
 
   function checkHoles(dt) {
@@ -329,7 +353,7 @@
       if (d < HOLE_R * 0.7) { // center past the rim: it drops
         S.falling = FALL_TIME; S.fallX = hl.x; S.fallY = hl.y; S.vx = S.vy = 0;
         S.falls++; bump(14);
-        if (navigator.vibrate) navigator.vibrate([80, 40, 80]);
+        haptic([80, 40, 80]);
         ui.status.textContent = '구멍에 빠졌어요! 출발점으로 돌아갑니다';
         return;
       }
@@ -386,6 +410,7 @@
 
   // ---------- Game flow ----------
   async function begin() {
+    haptic(30); // inside the tap, so the browser allows vibration from now on
     ui.start.disabled = true;
     ui.status.className = ''; ui.status.textContent = '센서 확인 중…';
     if (!S.mode) S.mode = await resolveMode();
@@ -412,7 +437,7 @@
   function win() {
     S.running = false;
     S.shake = 0; cv.style.transform = '';
-    if (navigator.vibrate) navigator.vibrate([60, 40, 120]);
+    haptic([60, 40, 120]);
     S.commit = makeCommit();
     ui.resultTitle.textContent = `✔ 탈출 성공 — ${S.elapsed.toFixed(1)}s`;
     ui.out.innerHTML = highlight(S.commit);
