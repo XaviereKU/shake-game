@@ -2,267 +2,370 @@
 <html lang="ko">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0d1117">
-<title>Shake to Commit</title>
+<title>Tilt to Commit</title>
 <style>
   :root {
     --bg: #0d1117; --panel: #161b22; --line: #30363d; --text: #e6edf3; --muted: #8b949e;
-    --green: #3fb950; --green-dim: #238636; --amber: #d29922; --red: #f85149; --blue: #58a6ff;
+    --green: #3fb950; --green-dim: #238636; --amber: #d29922; --blue: #58a6ff;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; height: 100%; }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
   body {
     background: var(--bg); color: var(--text);
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "D2Coding", monospace;
-    display: flex; justify-content: center; align-items: center;
-    padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
-    user-select: none; -webkit-user-select: none; overscroll-behavior: none;
+    user-select: none; -webkit-user-select: none; overscroll-behavior: none; touch-action: none;
   }
-  main { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 18px; }
-  header h1 { margin: 0; font-size: 26px; letter-spacing: -0.5px; }
+  main {
+    height: 100dvh; max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px;
+    padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+  }
+  header { display: flex; align-items: baseline; justify-content: space-between; }
+  header h1 { margin: 0; font-size: 20px; }
   header h1 span { color: var(--green); }
-  header p { margin: 6px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
-
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
-  .hud { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+  .hud { display: flex; gap: 14px; font-size: 12px; color: var(--muted); }
   .hud b { color: var(--text); font-variant-numeric: tabular-nums; }
 
-  .gauge { position: relative; height: 260px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #0a0d12; }
-  .fill {
-    position: absolute; left: 0; right: 0; bottom: 0; height: 0%;
-    background: linear-gradient(to top, var(--green-dim), var(--green));
-    transition: height 80ms linear;
-  }
-  .fill.hot { background: linear-gradient(to top, var(--amber), #f0c24b); }
-  .gauge .pct {
-    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-    font-size: 54px; font-weight: 700; font-variant-numeric: tabular-nums; mix-blend-mode: difference;
-  }
-  .gauge .ticks { position: absolute; inset: 0; background: repeating-linear-gradient(to top, transparent 0 25.9px, rgba(255,255,255,.06) 25.9px 26px); pointer-events: none; }
-  .gauge.bump { animation: bump 120ms ease-out; }
-  @keyframes bump { 50% { transform: translateX(3px) rotate(.6deg); } }
+  #stage { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; border-radius: 8px; background: #0a0d12; border: 1px solid var(--line); }
 
-  .status { text-align: center; font-size: 14px; color: var(--muted); min-height: 20px; margin-top: 12px; }
-  .status.warn { color: var(--amber); }
-
-  button {
-    font: inherit; width: 100%; border: 1px solid var(--line); border-radius: 10px;
-    padding: 16px; font-size: 17px; font-weight: 700; cursor: pointer; color: var(--text); background: #21262d;
+  .overlay {
+    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 14px; padding: 20px; background: rgba(13,17,23,.88); border-radius: 8px; text-align: center;
   }
-  button.primary { background: var(--green-dim); border-color: var(--green); color: #fff; }
-  button:active { transform: scale(0.98); }
-  #tapBtn { height: 96px; font-size: 22px; background: #1f2a3a; border-color: var(--blue); touch-action: manipulation; }
+  .overlay p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+  .overlay h2 { margin: 0; font-size: 18px; color: var(--green); }
   .hidden { display: none !important; }
 
-  .result h2 { margin: 0 0 10px; font-size: 16px; color: var(--green); }
-  pre {
-    margin: 0; padding: 14px; background: #0a0d12; border: 1px solid var(--line); border-radius: 8px;
-    white-space: pre-wrap; word-break: break-word; font-size: 13px; line-height: 1.6; user-select: text; -webkit-user-select: text;
+  button {
+    font: inherit; border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px;
+    font-size: 16px; font-weight: 700; cursor: pointer; color: var(--text); background: #21262d; touch-action: manipulation;
   }
-  pre .prompt { color: var(--muted); }
-  pre .type { color: var(--blue); }
-  .row { display: flex; gap: 10px; margin-top: 12px; }
-  .row button { padding: 12px; font-size: 15px; }
-  .fail h2 { color: var(--red); }
-  footer { text-align: center; font-size: 11px; color: var(--muted); }
+  button.primary { background: var(--green-dim); border-color: var(--green); color: #fff; }
+  button.small { padding: 6px 10px; font-size: 12px; font-weight: 400; }
+  button:active { transform: scale(0.97); }
+  button:disabled { opacity: .5; }
+
+  pre {
+    margin: 0; padding: 12px; width: 100%; max-width: 420px; text-align: left; background: #0a0d12;
+    border: 1px solid var(--line); border-radius: 8px; white-space: pre-wrap; word-break: break-word;
+    font-size: 12px; line-height: 1.6; user-select: text; -webkit-user-select: text;
+  }
+  pre .prompt { color: var(--muted); } pre .type { color: var(--blue); }
+  .row { display: flex; gap: 10px; }
+
+  #controls { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; }
+  #status { font-size: 12px; color: var(--muted); }
+  #status.warn { color: var(--amber); }
+  #pad {
+    position: relative; width: 132px; height: 132px; flex: none; border-radius: 50%;
+    background: radial-gradient(circle, #1f2a3a 0 55%, #161b22 56%); border: 1px solid var(--blue); touch-action: none;
+  }
+  #pad::before, #pad::after { content: ""; position: absolute; background: rgba(88,166,255,.18); }
+  #pad::before { left: 50%; top: 10%; bottom: 10%; width: 2px; transform: translateX(-50%); }
+  #pad::after { top: 50%; left: 10%; right: 10%; height: 2px; transform: translateY(-50%); }
+  #knob {
+    position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%;
+    background: var(--blue); box-shadow: 0 0 16px rgba(88,166,255,.5); pointer-events: none; z-index: 1;
+  }
 </style>
 </head>
 <body>
 <main>
   <header>
-    <h1>shake<span>::</span>commit</h1>
-    <p>폰을 흔들어 게이지를 100%까지 채우면 커밋 메시지가 생성됩니다.<br>센서 권한이 없으면 버튼 연타로 플레이할 수 있어요.</p>
+    <h1>tilt<span>::</span>commit</h1>
+    <div class="hud">
+      <span>LV <b id="level">1</b></span>
+      <span><b id="time">0.0</b>s</span>
+      <span><b id="mode">-</b></span>
+    </div>
   </header>
 
-  <section class="card" id="game">
-    <div class="hud">
-      <span>모드 <b id="modeLabel">-</b></span>
-      <span>흔들기 <b id="count">0</b></span>
-      <span>남은 시간 <b id="timer">15.0</b>s</span>
+  <div id="stage">
+    <canvas id="cv"></canvas>
+    <div class="overlay" id="intro">
+      <h2>공을 미로 밖으로 굴려 탈출시키세요</h2>
+      <p>폰을 기울이면 공이 그 방향으로 굴러갑니다.<br>센서 권한이 없으면 아래 조이스틱(또는 방향키/WASD)으로 조작해요.<br>탈출하면 커밋 메시지가 만들어집니다.</p>
+      <button class="primary" id="startBtn">▶ 시작</button>
     </div>
-    <div class="gauge" id="gauge">
-      <div class="fill" id="fill"></div>
-      <div class="ticks"></div>
-      <div class="pct" id="pct">0%</div>
+    <div class="overlay hidden" id="result">
+      <h2 id="resultTitle">✔ 탈출 성공</h2>
+      <pre id="commitOut"></pre>
+      <div class="row">
+        <button id="copyBtn">📋 복사</button>
+        <button class="primary" id="nextBtn">다음 레벨 ▶</button>
+      </div>
     </div>
-    <div class="status" id="status">시작 버튼을 눌러주세요</div>
-  </section>
+  </div>
 
-  <button class="primary" id="startBtn">▶ 게임 시작</button>
-  <button id="tapBtn" class="hidden">👆 연타!</button>
-
-  <section class="card result hidden" id="result">
-    <h2 id="resultTitle">✔ 커밋 준비 완료</h2>
-    <pre id="commitOut"></pre>
-    <div class="row">
-      <button id="copyBtn">📋 복사</button>
-      <button id="againBtn" class="primary">↻ 다시</button>
+  <div id="controls">
+    <div>
+      <div id="status">준비</div>
+      <button class="small hidden" id="calibBtn" style="margin-top:6px">⊕ 수평 재설정</button>
     </div>
-  </section>
-
-  <footer>DeviceMotion은 HTTPS(GitHub Pages)에서만 동작합니다</footer>
+    <div id="pad" class="hidden"><div id="knob"></div></div>
+  </div>
 </main>
 
 <script>
 (() => {
-  const DURATION = 15;          // seconds
-  const SHAKE_GAIN = 4.5;       // % per detected shake
-  const TAP_GAIN = 3.2;         // % per tap
-  const DECAY = 6;              // % per second
-  const SHAKE_THRESHOLD = 14;   // m/s^2 change between samples
-  const SHAKE_COOLDOWN = 90;    // ms
+  // ---- Tuning (units: maze cells) ----
+  const ACCEL = 24;        // cells/s^2 at full tilt / full stick
+  const MAX_TILT = 30;     // degrees for full acceleration
+  const DEADZONE = 1.5;    // degrees
+  const FRICTION = 1.4;    // velocity damping per second
+  const MAX_V = 9;         // cells/s
+  const BALL_R = 0.27;     // ball radius
+  const WALL_H = 0.07;     // half wall thickness
+  const BOUNCE = 0.35;
+  const MARGIN = 0.4;      // empty border around maze
 
   const $ = id => document.getElementById(id);
-  const el = {
-    fill: $('fill'), pct: $('pct'), gauge: $('gauge'), status: $('status'), timer: $('timer'),
-    count: $('count'), mode: $('modeLabel'), start: $('startBtn'), tap: $('tapBtn'),
-    result: $('result'), resultTitle: $('resultTitle'), out: $('commitOut'),
-    copy: $('copyBtn'), again: $('againBtn'),
+  const cv = $('cv'), ctx = cv.getContext('2d');
+  const ui = {
+    level: $('level'), time: $('time'), mode: $('mode'), status: $('status'), stage: $('stage'),
+    intro: $('intro'), start: $('startBtn'), result: $('result'), resultTitle: $('resultTitle'),
+    out: $('commitOut'), copy: $('copyBtn'), next: $('nextBtn'), calib: $('calibBtn'),
+    pad: $('pad'), knob: $('knob'),
   };
 
-  const state = {
-    running: false, mode: null, level: 0, shakes: 0, startAt: 0, lastFrame: 0,
-    lastShakeAt: 0, last: null, motionSeen: false, listening: false, commit: '',
+  const S = {
+    mode: null, running: false, level: 1, cols: 0, rows: 0, cell: 20, walls: [], rects: [],
+    x: 0.5, y: 0.5, vx: 0, vy: 0, t0: 0, last: 0, elapsed: 0, bumps: 0, commit: '',
+    tilt: { seen: false, beta: 0, gamma: 0, b0: 0, g0: 0 }, stick: { x: 0, y: 0 }, keys: new Set(),
   };
 
-  // ---------- Motion ----------
-  function onMotion(e) {
-    const a = e.acceleration && e.acceleration.x != null ? e.acceleration : e.accelerationIncludingGravity;
-    if (!a || a.x == null) return;
-    state.motionSeen = true;
-    const cur = { x: a.x, y: a.y, z: a.z };
-    if (state.last && state.running && state.mode === 'motion') {
-      const d = Math.abs(cur.x - state.last.x) + Math.abs(cur.y - state.last.y) + Math.abs(cur.z - state.last.z);
-      const now = performance.now();
-      if (d > SHAKE_THRESHOLD && now - state.lastShakeAt > SHAKE_COOLDOWN) {
-        state.lastShakeAt = now;
-        addPower(SHAKE_GAIN * Math.min(2, d / SHAKE_THRESHOLD));
+  // ---------- Maze (orthogonal grid, recursive backtracker) ----------
+  const N = 1, E = 2, Sd = 4, W = 8;
+  const DIRS = [[N, 0, -1, Sd], [E, 1, 0, W], [Sd, 0, 1, N], [W, -1, 0, E]];
+
+  function generate(cols, rows) {
+    const cells = new Array(cols * rows).fill(N | E | Sd | W);
+    const seen = new Uint8Array(cols * rows);
+    const stack = [0]; seen[0] = 1;
+    while (stack.length) {
+      const i = stack[stack.length - 1], cx = i % cols, cy = (i / cols) | 0;
+      const opts = DIRS.filter(([, dx, dy]) => {
+        const nx = cx + dx, ny = cy + dy;
+        return nx >= 0 && ny >= 0 && nx < cols && ny < rows && !seen[ny * cols + nx];
+      });
+      if (!opts.length) { stack.pop(); continue; }
+      const [bit, dx, dy, opp] = opts[(Math.random() * opts.length) | 0];
+      const j = (cy + dy) * cols + (cx + dx);
+      cells[i] &= ~bit; cells[j] &= ~opp; seen[j] = 1; stack.push(j);
+    }
+    cells[cols * rows - 1] &= ~E; // exit on the right edge of the bottom-right cell
+    return cells;
+  }
+
+  // Walls as axis-aligned rectangles; extended by WALL_H so corners are solid.
+  function buildRects(cells, cols, rows) {
+    const r = [], h = WALL_H;
+    const hor = (x, y) => r.push([x - h, y - h, x + 1 + h, y + h]);
+    const ver = (x, y) => r.push([x - h, y - h, x + h, y + 1 + h]);
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+      const c = cells[y * cols + x];
+      if (c & N) hor(x, y);
+      if (c & W) ver(x, y);
+      if (y === rows - 1 && (c & Sd)) hor(x, y + 1);
+      if (x === cols - 1 && (c & E)) ver(x + 1, y);
+    }
+    return r;
+  }
+
+  // ---------- Layout ----------
+  function layout(newMaze) {
+    const dpr = window.devicePixelRatio || 1;
+    const aw = ui.stage.clientWidth, ah = ui.stage.clientHeight;
+    if (newMaze) {
+      S.cols = Math.min(5 + S.level * 2, 17);
+      S.rows = Math.max(S.cols, Math.round((S.cols + 2 * MARGIN) * ah / aw - 2 * MARGIN));
+      S.walls = generate(S.cols, S.rows);
+      S.rects = buildRects(S.walls, S.cols, S.rows);
+    }
+    S.cell = Math.floor(Math.min(aw / (S.cols + 2 * MARGIN), ah / (S.rows + 2 * MARGIN)));
+    const w = S.cell * (S.cols + 2 * MARGIN), h = S.cell * (S.rows + 2 * MARGIN);
+    cv.style.width = w + 'px'; cv.style.height = h + 'px';
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    draw();
+  }
+  window.addEventListener('resize', () => S.cols && layout(false));
+
+  // ---------- Rendering ----------
+  function draw() {
+    const c = S.cell, w = cv.width, h = cv.height;
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, w, h); ctx.restore();
+    ctx.save();
+    ctx.translate(MARGIN * c, MARGIN * c);
+
+    // start + exit markers
+    ctx.fillStyle = 'rgba(88,166,255,.12)'; ctx.fillRect(0, 0, c, c);
+    ctx.fillStyle = 'rgba(63,185,80,.18)'; ctx.fillRect((S.cols - 1) * c, (S.rows - 1) * c, c + MARGIN * c, c);
+    ctx.fillStyle = '#3fb950'; ctx.font = `bold ${Math.max(10, c * 0.5)}px ui-monospace, monospace`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('→', (S.cols - 0.5) * c, (S.rows - 0.5) * c);
+
+    ctx.fillStyle = '#8b949e';
+    for (const [x0, y0, x1, y1] of S.rects) ctx.fillRect(x0 * c, y0 * c, (x1 - x0) * c, (y1 - y0) * c);
+
+    // ball
+    const bx = S.x * c, by = S.y * c, br = BALL_R * c;
+    const g = ctx.createRadialGradient(bx - br * .35, by - br * .35, br * .1, bx, by, br);
+    g.addColorStop(0, '#b6f5c0'); g.addColorStop(1, '#2ea043');
+    ctx.shadowColor = 'rgba(63,185,80,.7)'; ctx.shadowBlur = c * 0.4;
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  // ---------- Physics ----------
+  function input() {
+    if (S.mode === 'tilt') {
+      const t = S.tilt;
+      let db = t.beta - t.b0, dg = t.gamma - t.g0, x, y;
+      const raw = screen.orientation ? screen.orientation.angle : (window.orientation || 0);
+      const ang = ((raw % 360) + 360) % 360;
+      if (ang === 90) { x = db; y = -dg; }
+      else if (ang === 270) { x = -db; y = dg; }
+      else if (ang === 180) { x = -dg; y = -db; }
+      else { x = dg; y = db; }
+      const f = v => Math.abs(v) < DEADZONE ? 0 : Math.max(-1, Math.min(1, (v - Math.sign(v) * DEADZONE) / MAX_TILT));
+      return [f(x), f(y)];
+    }
+    let x = S.stick.x, y = S.stick.y;
+    const k = S.keys;
+    const kx = (k.has('right') ? 1 : 0) - (k.has('left') ? 1 : 0);
+    const ky = (k.has('down') ? 1 : 0) - (k.has('up') ? 1 : 0);
+    if (kx || ky) { const l = Math.hypot(kx, ky); x = kx / l; y = ky / l; }
+    return [x, y];
+  }
+
+  function collide() {
+    let hit = 0;
+    for (const [x0, y0, x1, y1] of S.rects) {
+      if (S.x + BALL_R < x0 || S.x - BALL_R > x1 || S.y + BALL_R < y0 || S.y - BALL_R > y1) continue;
+      const cx = Math.max(x0, Math.min(S.x, x1)), cy = Math.max(y0, Math.min(S.y, y1));
+      let dx = S.x - cx, dy = S.y - cy, d = Math.hypot(dx, dy);
+      if (d >= BALL_R) continue;
+      let nx, ny;
+      if (d > 1e-6) { nx = dx / d; ny = dy / d; }
+      else { // center inside the wall: push out along the shallowest axis
+        const opts = [[S.x - x0, -1, 0], [x1 - S.x, 1, 0], [S.y - y0, 0, -1], [y1 - S.y, 0, 1]].sort((a, b) => a[0] - b[0]);
+        [, nx, ny] = opts[0]; d = -opts[0][0];
       }
+      S.x += nx * (BALL_R - d); S.y += ny * (BALL_R - d);
+      const vn = S.vx * nx + S.vy * ny;
+      if (vn < 0) { S.vx -= (1 + BOUNCE) * vn * nx; S.vy -= (1 + BOUNCE) * vn * ny; hit = Math.max(hit, -vn); }
     }
-    state.last = cur;
+    return hit;
   }
 
-  function listenMotion() {
-    if (state.listening) return;
-    window.addEventListener('devicemotion', onMotion);
-    state.listening = true;
-  }
+  function step(dt) {
+    const [ax, ay] = input();
+    S.vx += ax * ACCEL * dt; S.vy += ay * ACCEL * dt;
+    const damp = Math.exp(-FRICTION * dt); S.vx *= damp; S.vy *= damp;
+    const sp = Math.hypot(S.vx, S.vy);
+    if (sp > MAX_V) { S.vx *= MAX_V / sp; S.vy *= MAX_V / sp; }
 
-  async function resolveMode() {
-    if (!('DeviceMotionEvent' in window) || !window.isSecureContext) return 'button';
-    // iOS 13+ requires an explicit permission request from a user gesture
-    if (typeof DeviceMotionEvent.requestPermission === 'function') {
-      try {
-        const res = await DeviceMotionEvent.requestPermission();
-        if (res !== 'granted') return 'button';
-      } catch { return 'button'; }
+    // sub-step so the ball never skips through a thin wall
+    const n = Math.max(1, Math.ceil(Math.hypot(S.vx, S.vy) * dt / (WALL_H * 0.8)));
+    let hit = 0;
+    for (let i = 0; i < n; i++) {
+      S.x += S.vx * dt / n; S.y += S.vy * dt / n;
+      hit = Math.max(hit, collide());
     }
-    listenMotion();
-    if (state.motionSeen) return 'motion';
-    // Desktop browsers expose the API but never fire events: wait briefly
-    await new Promise(r => setTimeout(r, 700));
-    return state.motionSeen ? 'motion' : 'button';
-  }
-
-  // ---------- Game loop ----------
-  function addPower(amount) {
-    if (!state.running) return;
-    state.shakes++;
-    state.level = Math.min(100, state.level + amount);
-    el.count.textContent = state.shakes;
-    el.gauge.classList.remove('bump'); void el.gauge.offsetWidth; el.gauge.classList.add('bump');
-    if (navigator.vibrate) navigator.vibrate(8);
-    render();
-    if (state.level >= 100) finish(true);
-  }
-
-  function render() {
-    const lv = Math.round(state.level);
-    el.fill.style.height = state.level + '%';
-    el.fill.classList.toggle('hot', state.level >= 75);
-    el.pct.textContent = lv + '%';
+    if (hit > 2.5) { S.bumps++; if (navigator.vibrate) navigator.vibrate(Math.min(30, hit * 4)); }
   }
 
   function frame(t) {
-    if (!state.running) return;
-    const dt = (t - state.lastFrame) / 1000;
-    state.lastFrame = t;
-    state.level = Math.max(0, state.level - DECAY * dt);
-    const left = Math.max(0, DURATION - (t - state.startAt) / 1000);
-    el.timer.textContent = left.toFixed(1);
-    render();
-    if (left <= 0) return finish(false);
+    if (!S.running) return;
+    const dt = Math.min(0.05, (t - S.last) / 1000);
+    S.last = t;
+    S.elapsed += dt;
+    step(dt);
+    ui.time.textContent = S.elapsed.toFixed(1);
+    draw();
+    if (S.x - BALL_R > S.cols) return win();
     requestAnimationFrame(frame);
   }
 
-  async function start() {
-    el.start.disabled = true;
-    el.status.className = 'status';
-    el.status.textContent = '센서 확인 중…';
-    state.mode = await resolveMode();
-    el.start.disabled = false;
+  // ---------- Sensors ----------
+  function onOrient(e) {
+    if (e.beta == null || e.gamma == null) return;
+    S.tilt.seen = true; S.tilt.beta = e.beta; S.tilt.gamma = e.gamma;
+  }
 
-    Object.assign(state, { running: true, level: 0, shakes: 0, last: null, startAt: performance.now(), lastFrame: performance.now() });
-    el.count.textContent = '0';
-    el.mode.textContent = state.mode === 'motion' ? '📱 흔들기' : '👆 버튼';
-    el.start.classList.add('hidden');
-    el.result.classList.add('hidden');
-    el.tap.classList.toggle('hidden', state.mode !== 'button');
-    if (state.mode === 'motion') {
-      el.status.textContent = '지금 폰을 힘껏 흔드세요!';
-    } else {
-      el.status.className = 'status warn';
-      el.status.textContent = '센서를 쓸 수 없어 버튼 모드로 진행합니다 — 연타!';
+  async function resolveMode() {
+    if (!('DeviceOrientationEvent' in window) || !window.isSecureContext) return 'pad';
+    if (typeof DeviceOrientationEvent.requestPermission === 'function') { // iOS 13+
+      try { if (await DeviceOrientationEvent.requestPermission() !== 'granted') return 'pad'; }
+      catch { return 'pad'; }
     }
-    render();
+    window.addEventListener('deviceorientation', onOrient);
+    if (!S.tilt.seen) await new Promise(r => setTimeout(r, 700)); // desktops expose the API but never fire
+    if (S.tilt.seen) return 'tilt';
+    window.removeEventListener('deviceorientation', onOrient);
+    return 'pad';
+  }
+
+  function calibrate() { S.tilt.b0 = S.tilt.beta; S.tilt.g0 = S.tilt.gamma; S.vx = S.vy = 0; }
+
+  // ---------- Game flow ----------
+  async function begin() {
+    ui.start.disabled = true;
+    ui.status.className = ''; ui.status.textContent = '센서 확인 중…';
+    if (!S.mode) S.mode = await resolveMode();
+    ui.start.disabled = false;
+
+    const tilt = S.mode === 'tilt';
+    ui.mode.textContent = tilt ? '📱 기울기' : '🕹 조이스틱';
+    ui.pad.classList.toggle('hidden', tilt);
+    ui.calib.classList.toggle('hidden', !tilt);
+    ui.status.className = tilt ? '' : 'warn';
+    ui.status.textContent = tilt ? '폰을 기울여 굴리세요' : '센서 없음 → 조이스틱 / 방향키';
+    newLevel();
+  }
+
+  function newLevel() {
+    ui.intro.classList.add('hidden'); ui.result.classList.add('hidden');
+    ui.level.textContent = S.level;
+    layout(true);
+    Object.assign(S, { x: 0.5, y: 0.5, vx: 0, vy: 0, elapsed: 0, bumps: 0, running: true, last: performance.now() });
+    if (S.mode === 'tilt') calibrate();
     requestAnimationFrame(frame);
   }
 
-  function finish(success) {
-    state.running = false;
-    el.tap.classList.add('hidden');
-    el.result.classList.remove('hidden', 'fail');
-    const elapsed = ((performance.now() - state.startAt) / 1000).toFixed(1);
-    if (success) {
-      state.commit = makeCommit(elapsed);
-      el.resultTitle.textContent = '✔ 커밋 준비 완료';
-      el.out.innerHTML = highlight(state.commit);
-      el.copy.classList.remove('hidden');
-      el.status.textContent = `${elapsed}초 만에 성공!`;
-      if (navigator.vibrate) navigator.vibrate([60, 40, 120]);
-    } else {
-      el.result.classList.add('fail');
-      el.resultTitle.textContent = '✘ 커밋 실패';
-      el.out.textContent = `error: gauge reached only ${Math.round(state.level)}%\nhint: 더 세게, 더 빨리 흔들어 보세요.`;
-      el.copy.classList.add('hidden');
-      el.status.textContent = '시간 초과';
-    }
+  function win() {
+    S.running = false;
+    if (navigator.vibrate) navigator.vibrate([60, 40, 120]);
+    S.commit = makeCommit();
+    ui.resultTitle.textContent = `✔ 탈출 성공 — ${S.elapsed.toFixed(1)}s`;
+    ui.out.innerHTML = highlight(S.commit);
+    ui.result.classList.remove('hidden');
   }
 
-  // ---------- Commit message generator ----------
-  const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+  // ---------- Commit message ----------
+  const pick = a => a[(Math.random() * a.length) | 0];
   const TYPES = {
-    feat:     ['add shake-powered deploy pipeline', 'introduce gravity-aware caching', 'support turbo mode for gauges', 'enable vibes-driven development'],
-    fix:      ['resolve race condition caused by excessive shaking', 'stop gauge from leaking energy', 'handle null accelerometer on Mondays', 'prevent off-by-one in the wobble counter'],
-    refactor: ['extract shake logic into its own module', 'simplify the momentum calculator', 'rename variables after a good shake'],
-    perf:     ['shake 40% faster with fewer allocations', 'reduce decay overhead in render loop', 'memoize the jiggle factor'],
-    chore:    ['shake off stale dependencies', 'tidy up after the earthquake', 'bump version by vigorous shaking'],
-    docs:     ['explain how to shake responsibly', 'document the wobble API'],
-    test:     ['add shake-resistance tests', 'cover edge case where user drops phone'],
-    style:    ['re-align code after shaking it loose'],
+    feat:     ['add escape route through legacy code', 'implement tilt-driven navigation', 'support exiting from deeply nested loops', 'introduce gravity-based routing'],
+    fix:      ['resolve dead end in request pipeline', 'stop ball from clipping through walls', 'handle infinite loop near the exit', 'correct off-by-one at the maze boundary'],
+    refactor: ['straighten out tangled control flow', 'flatten nested corridors', 'remove circular dependencies'],
+    perf:     ['find shortest path to production', 'cut corners (safely) in hot path', 'reduce backtracking in solver'],
+    chore:    ['clean up abandoned branches', 'sweep debris out of the corridors'],
+    docs:     ['map the codebase labyrinth', 'document the way out'],
+    test:     ['cover every dead end', 'add regression test for wall collisions'],
   };
-  const SCOPES = ['core', 'ui', 'gauge', 'sensor', 'api', 'build', 'motion', 'game'];
+  const SCOPES = ['router', 'core', 'maze', 'physics', 'ui', 'sensor', 'nav'];
 
-  function makeCommit(elapsed) {
+  function makeCommit() {
     const type = pick(Object.keys(TYPES));
-    const scope = pick(SCOPES);
-    const subject = pick(TYPES[type]);
-    const via = state.mode === 'motion' ? 'device shaking' : 'button mashing';
-    return `${type}(${scope}): ${subject}\n\nGauge filled to 100% in ${elapsed}s via ${via} (${state.shakes} hits).`;
+    const via = S.mode === 'tilt' ? 'device tilt' : 'joystick';
+    return `${type}(${pick(SCOPES)}): ${pick(TYPES[type])}\n\n` +
+      `Escaped a ${S.cols}x${S.rows} maze (level ${S.level}) in ${S.elapsed.toFixed(1)}s via ${via}, ${S.bumps} wall hits.`;
   }
 
-  function esc(s) { return s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+  const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   function highlight(msg) {
     const [head, ...rest] = msg.split('\n');
     const m = head.match(/^(\w+\([^)]*\)):(.*)$/);
@@ -271,26 +374,47 @@
   }
 
   async function copyCommit() {
-    const cmd = `git commit -m ${JSON.stringify(state.commit.split('\n')[0])} -m ${JSON.stringify(state.commit.split('\n').slice(2).join('\n'))}`;
-    try {
-      await navigator.clipboard.writeText(cmd);
-    } catch {
-      const ta = document.createElement('textarea');
-      ta.value = cmd; document.body.appendChild(ta); ta.select();
-      document.execCommand('copy'); ta.remove();
+    const lines = S.commit.split('\n');
+    const cmd = `git commit -m ${JSON.stringify(lines[0])} -m ${JSON.stringify(lines.slice(2).join('\n'))}`;
+    try { await navigator.clipboard.writeText(cmd); }
+    catch {
+      const ta = document.createElement('textarea'); ta.value = cmd; document.body.appendChild(ta);
+      ta.select(); document.execCommand('copy'); ta.remove();
     }
-    el.copy.textContent = '✔ 복사됨';
-    setTimeout(() => (el.copy.textContent = '📋 복사'), 1500);
+    ui.copy.textContent = '✔ 복사됨';
+    setTimeout(() => (ui.copy.textContent = '📋 복사'), 1500);
   }
 
+  // ---------- Joystick ----------
+  let padId = null;
+  function padMove(e) {
+    const r = ui.pad.getBoundingClientRect(), rad = r.width / 2;
+    let dx = (e.clientX - r.left - rad) / (rad * 0.75), dy = (e.clientY - r.top - rad) / (rad * 0.75);
+    const l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; }
+    S.stick.x = dx; S.stick.y = dy;
+    ui.knob.style.transform = `translate(${dx * rad * 0.6}px, ${dy * rad * 0.6}px)`;
+  }
+  function padEnd(e) {
+    if (e.pointerId !== padId) return;
+    padId = null; S.stick.x = S.stick.y = 0; ui.knob.style.transform = '';
+  }
+  ui.pad.addEventListener('pointerdown', e => { padId = e.pointerId; ui.pad.setPointerCapture(padId); padMove(e); });
+  ui.pad.addEventListener('pointermove', e => { if (e.pointerId === padId) padMove(e); });
+  ui.pad.addEventListener('pointerup', padEnd);
+  ui.pad.addEventListener('pointercancel', padEnd);
+
+  const KEYMAP = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
+  document.addEventListener('keydown', e => { if (KEYMAP[e.code]) { e.preventDefault(); S.keys.add(KEYMAP[e.code]); } });
+  document.addEventListener('keyup', e => { if (KEYMAP[e.code]) S.keys.delete(KEYMAP[e.code]); });
+  window.addEventListener('blur', () => S.keys.clear());
+
   // ---------- Wiring ----------
-  el.start.addEventListener('click', start);
-  el.again.addEventListener('click', start);
-  el.copy.addEventListener('click', copyCommit);
-  el.tap.addEventListener('pointerdown', e => { e.preventDefault(); addPower(TAP_GAIN); });
-  document.addEventListener('keydown', e => {
-    if (state.running && state.mode === 'button' && (e.code === 'Space' || e.code === 'Enter')) { e.preventDefault(); addPower(TAP_GAIN); }
-  });
+  ui.start.addEventListener('click', begin);
+  ui.next.addEventListener('click', () => { S.level++; newLevel(); });
+  ui.copy.addEventListener('click', copyCommit);
+  ui.calib.addEventListener('click', calibrate);
+
+  requestAnimationFrame(() => layout(true));
 })();
 </script>
 </body>
